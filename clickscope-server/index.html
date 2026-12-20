@@ -1,0 +1,53 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clickscope · 点击监测台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#162e26;font:15px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:0 5% 40px}header,.row{display:flex;justify-content:space-between;align-items:center;gap:12px}header{padding:24px 0;border-bottom:1px solid #d5dcd2}strong{font-size:22px;letter-spacing:-1px;display:flex;gap:10px;align-items:center}header span{font-size:13px;background:#e4e8df;border-radius:30px;padding:8px 14px}header span.on{background:#d0f8a0}h1{font-size:clamp(28px,4vw,42px);letter-spacing:-1px;margin:0}.top{margin:34px 0 24px}a,button{font:inherit;color:inherit;cursor:pointer}a{font-weight:600;text-underline-offset:4px}.cta,button{background:#193a2d;color:white;padding:13px 18px;border-radius:12px;text-decoration:none;border:none;white-space:nowrap}.grid{display:grid;grid-template-columns:1.65fr 1fr;gap:18px}article,section,aside{padding:26px;border-radius:22px;background:white;border:1px solid #dfe5db}article{color:white;background:#12372b;position:relative;overflow:hidden}article small{color:#c0d6ca}small,p{color:#60736b;font-size:14px;line-height:1.7}h2{font-size:17px;margin:0}b{font-size:clamp(36px,5vw,58px);font-weight:550;letter-spacing:-2px;font-variant-numeric:tabular-nums}article b{color:#c2fa73}article .row{margin:12px 0 24px;justify-content:flex-start;gap:15%}.plot{height:150px;display:flex;align-items:end;gap:3px;background:repeating-linear-gradient(#ffffff19 0 1px,transparent 1px 33.33%);border-bottom:1px solid #ffffff40}.plot i{flex:1;background:#bbf477;border-radius:4px 4px 0 0;min-height:2px}.axis{display:flex;justify-content:space-between;margin-top:9px;font-size:12px;color:#b6cabe}input[type=number]{font:550 48px system-ui;width:114px;color:inherit;background:none;border:none;border-bottom:2px solid #dbe3da}input[type=range]{width:100%;accent-color:#22654a;margin:22px 0 12px}.preset button{background:#eff2eb;color:#264334;padding:8px;flex:1}.preset button.active{background:#c2f77b}#save{width:100%;margin-top:22px}#msg{margin-bottom:0}aside{margin-top:18px}aside p{margin-bottom:0}footer{margin-top:18px;font-size:13px;color:#62786c}button:hover,.cta:hover{filter:brightness(1.15)}@media(max-width:750px){.grid{grid-template-columns:1fr}article,section,aside{padding:20px}.cta{font-size:13px;padding:12px}.top{margin:22px 0}aside .row{flex-wrap:wrap}strong{font-size:18px}.plot{gap:2px}}
+</style>
+<main><header><strong><svg width="33" height="33" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#153c2c"/><path d="M6 19h6l4-10 5 18 4-12 2 4h4" fill="none" stroke="#c2fa73" stroke-width="3" stroke-linejoin="round"/></svg>Clickscope</strong><span id="status">● 正在连接</span></header>
+<div class="row top"><h1>点击监测台</h1><a class="cta" href="https://fuckdarioamodei.com/" target="_blank" rel="noopener" id="open">查看目标网页</a></div>
+<div class="grid"><article><h2>实时数据</h2><div class="row"><div><small>实际速度 · 次/秒</small><br><b id="live">—</b></div><div><small>本次实例累计 · 次</small><br><b id="total">—</b></div></div>
+<div class="plot" id="plot" aria-label="最近 60 秒每秒触发次数"></div><div class="axis"><span>60 秒前</span><span>30 秒前</span><span>现在</span></div></article>
+<section><form><h2>目标速度</h2><div style="margin-top:18px"><input aria-label="每秒点击次数" type="number" id="num" min="1" max="50" required value="1"> 次 / 秒</div><input aria-label="调整速度" id="range" type="range" min="1" max="50" value="1"><div class="row preset"><button type="button">1</button><button type="button">5</button><button type="button">10</button><button type="button">25</button><button type="button">50</button></div><button id="save">应用速度</button><p id="msg" role="status">请等待服务器响应。</p></form></section></div>
+<style>.buttons{display:flex;gap:12px;margin-top:18px}.buttons button{flex:1;font-weight:650}.buttons #start{background:#c2fa73;color:#153c2c}.buttons #pause{background:#345749}button:disabled{opacity:.5;cursor:default}#link{background:#e7f7ce;padding:10px 16px;border-radius:10px;text-decoration:none}summary{cursor:pointer;font-weight:bold;margin-top:14px}code{overflow-wrap:anywhere}article .row{margin-bottom:12px}.plot{height:120px}#live,#total{font-size:clamp(30px,4vw,50px)}article .row{gap:10%}article{min-width:0}article b{overflow-wrap:anywhere}</style>
+<aside><h2>服务器任务</h2><p id="detail" role="status">正在读取任务状态…</p>
+<p>Render 免费版连续 15 分钟没有入站流量会休眠。休眠、重启或重新部署会停止任务并清空本机计数。需要停止时请点击暂停，等待服务器确认。速度受网站响应和服务器性能影响。累计数表示完成的浏览器点击操作，网站实际接受的数量可能不同。</p></aside></main>
+<script>
+const $=s=>document.querySelector(s)
+$('article').insertAdjacentHTML('beforeend','<div class="buttons"><button id="start" disabled>▶ 开始</button><button id="pause" disabled>Ⅱ 暂停</button></div>')
+let dirty=false,busy=false,seq=0
+function set(n,edit=true){
+ dirty=edit;$('#num').value=n;$('#range').value=n
+ document.querySelectorAll('.preset button').forEach(b=>b.classList.toggle('active',+b.textContent===+n))
+}
+$('#range').oninput=e=>set(e.target.value)
+$('#num').oninput=e=>{dirty=true;if(e.target.validity.valid)set(e.target.value)}
+document.querySelectorAll('.preset button').forEach(b=>b.onclick=()=>set(b.textContent))
+async function sync(action){
+ if(busy)return
+ if(action&&action!=='pause'&&!$('#num').reportValidity())return
+ const id=++seq
+ if(action)busy=true
+ try{
+ const r=await fetch('/api',{signal:AbortSignal.timeout(action?15000:4000),...(action?{method:'POST',headers:{'X-Scope':'control','Content-Type':'application/json'},body:JSON.stringify({action,rate:+$('#num').value})}:{})})
+ if(!r.ok)throw Error()
+ const s=await r.json()
+ if(id!==seq)return
+ if(!dirty||(action&&action!=='pause'))set(s.rate,false)
+ $('#status').textContent=s.active?'● 任务进行中':'● 任务已停止'
+ $('#detail').textContent=s.state+' · 最后同步 '+new Date().toLocaleTimeString()
+ $('#msg').textContent='服务器设置为每秒 '+s.rate+' 次'
+ $('#start').disabled=s.active;$('#pause').disabled=!s.active
+ $('#live').textContent=s.live;$('#total').textContent=s.total.toLocaleString()
+ const max=Math.max(5,...s.history)
+ $('#plot').replaceChildren(...s.history.map((n,i)=>{const b=document.createElement('i');b.style.height=n/max*100+'%';b.title=(60-i)+' 秒前 · '+n+' 次';return b}))
+ }catch{
+ if(id!==seq)return
+ $('#status').textContent='连接中断';$('#detail').textContent='无法确认任务状态，任务可能仍在运行。请重试暂停。'
+ $('#start').disabled=true;$('#pause').disabled=false
+ $('#live').textContent='—'
+ }finally{if(action)busy=false}
+}
+$('form').onsubmit=e=>{e.preventDefault();sync('rate')}
+$('#start').onclick=()=>sync('start');$('#pause').onclick=()=>sync('pause')
+async function poll(){await sync();setTimeout(poll,750)}
+poll()
+</script></html>

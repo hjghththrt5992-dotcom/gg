@@ -1,9 +1,9 @@
-import asyncio, base64, hmac, os, sqlite3, time
+import re, asyncio, base64, hmac, os, sqlite3, time
 from collections import deque
 from pathlib import Path
 from urllib.parse import urlsplit
 from aiohttp import web
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, TimeoutError as BrowserTimeout
 
 HOST = "fuckdarioamodei.com"
 
@@ -12,7 +12,7 @@ class Engine:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
         self.db.execute("CREATE TABLE IF NOT EXISTS stats(id INTEGER PRIMARY KEY, total INTEGER, rate INTEGER)")
-        self.total, self.rate = self.db.execute("SELECT total,rate FROM stats WHERE id=1").fetchone() or (0,1)
+        self.total, self.rate = self.db.execute("SELECT total,rate FROM stats WHERE id=1").fetchone() or (0,10)
         self.clicks = deque(maxlen=4000)
         self.job = None
         self.message = "已暂停"
@@ -53,8 +53,11 @@ class Engine:
             self.save()
             return self.status()
 
+    def button(self,page):
+        return page.get_by_role('button',name=re.compile(r'^\s*Fuck\s+Dario\s*$',re.I))
+
     async def drive(self, page, blocked):
-        button=page.get_by_role('button',name='Fuck Dario',exact=True)
+        button=self.button(page)
         saved=time.monotonic()
         while True:
             if blocked.is_set():
@@ -70,7 +73,8 @@ class Engine:
                 return
             if blocked.is_set():
                 continue
-            await button.click(timeout=3000)
+            self.stage='点击按钮'
+            await button.click(timeout=6000)
             self.total+=1
             self.clicks.append(time.time())
             self.message='运行中'
@@ -79,29 +83,62 @@ class Engine:
                 saved=start
             await asyncio.sleep(max(.001,1/self.rate-(time.monotonic()-start)))
 
-    async def run(self):
+    async def run(self,probe=False):
+        self.stage='启动 Chromium'
+        def display(text):
+            print('scope:',text,flush=True)
+            if not probe:
+                self.message=text
         try:
             async with async_playwright() as p:
-                browser=await p.chromium.launch(headless=True, args=['--disable-dev-shm-usage'])
+                browser=await p.chromium.launch(headless=True,args=['--disable-dev-shm-usage'],timeout=45000)
                 try:
+                    self.stage='新建页面'
                     page=await browser.new_page()
                     blocked=asyncio.Event()
                     def check(r):
                         if urlsplit(r.url).hostname==HOST and r.status>=400 and r.request.resource_type in ('document','xhr','fetch'):
+                            print('scope: HTTP',r.status,r.request.resource_type,flush=True)
                             blocked.set()
                     page.on('response',check)
-                    await page.goto('https://'+HOST+'/',wait_until='domcontentloaded',timeout=25000)
-                    if blocked.is_set():
-                        self.message='网站拒绝请求，已停止'
+                    self.stage='加载目标网页'
+                    display(self.stage)
+                    response=await page.goto('https://'+HOST+'/',wait_until='commit',timeout=45000)
+                    if not response or not response.ok or blocked.is_set():
+                        display('网页响应异常，已停止 · HTTP '+str(response.status if response else '未知'))
                         return
-                    await page.get_by_role('button',name='Fuck Dario',exact=True).wait_for(timeout=12000)
-                    await self.drive(page,blocked)
+                    if urlsplit(page.url).hostname!=HOST:
+                        display('目标网址发生变化，已停止')
+                        return
+                    self.stage='等待目标按钮'
+                    display(self.stage)
+                    button=self.button(page)
+                    try:
+                        await button.wait_for(state='visible',timeout=25000)
+                        self.stage='检查按钮是否可操作'
+                        await button.click(trial=True,timeout=10000)
+                    except BrowserTimeout:
+                        if not page.is_closed():
+                            title=(await page.title())[:80]
+                            labels=await page.locator('button').all_inner_texts()
+                            print('scope: title',repr(title),'buttons',repr(labels)[:150],flush=True)
+                        raise
+                    if blocked.is_set():
+                        display('网页请求失败，已停止')
+                        return
+                    display('按钮检查通过')
+                    if not probe:
+                        await self.drive(page,blocked)
                 finally:
                     await browser.close()
         except asyncio.CancelledError:
             raise
+        except BrowserTimeout as exc:
+            print('scope:',str(exc)[:550],flush=True)
+            display(self.stage+'超时，已停止')
         except Exception as exc:
-            self.message='执行失败，已停止 · '+type(exc).__name__
+            print('scope:',str(exc)[:300],flush=True)
+            display(self.stage+'失败，已停止 · '+type(exc).__name__)
         finally:
             self.save()
 
@@ -134,6 +171,15 @@ def make_app(engine,password):
     app.router.add_get('/',handle)
     app.router.add_get('/api',handle)
     app.router.add_post('/api',handle)
+    async def startup(app):
+        engine.job=asyncio.create_task(engine.run(probe=True))
+        engine.message='自检中（不会点击）'
+        def done(job):
+            if engine.job is job:
+                engine.message='已暂停'
+        engine.job.add_done_callback(done)
+    if os.getenv('RENDER')=='true':
+        app.on_startup.append(startup)
     app.on_cleanup.append(close)
     return app
 

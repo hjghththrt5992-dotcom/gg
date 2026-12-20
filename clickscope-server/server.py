@@ -94,7 +94,7 @@ class Engine:
                 browser=await p.chromium.launch(headless=True,args=['--disable-dev-shm-usage'],timeout=45000)
                 try:
                     self.stage='新建页面'
-                    page=await browser.new_page()
+                    page=await browser.new_page(viewport={'width':1440,'height':1080},reduced_motion='reduce')
                     blocked=asyncio.Event()
                     def check(r):
                         if urlsplit(r.url).hostname==HOST and r.status>=400 and r.request.resource_type in ('document','xhr','fetch'):
@@ -116,6 +116,14 @@ class Engine:
                     try:
                         await button.wait_for(state='visible',timeout=25000)
                         self.stage='检查按钮是否可操作'
+                        def summary():
+                            return button.evaluate("""el => {
+                              const r=el.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
+                              const hit=document.elementFromPoint(x,y);
+                              return {x,y,disabled:el.disabled,enabled:el.getAttribute('aria-disabled'),
+                                      center:el.contains(hit),top:hit?.tagName}
+                            }""",timeout=2000)
+                        print("scope: button",await summary(),flush=True)
                         await button.click(trial=True,timeout=10000)
                     except BrowserTimeout:
                         if not page.is_closed():
@@ -134,7 +142,7 @@ class Engine:
         except asyncio.CancelledError:
             raise
         except BrowserTimeout as exc:
-            print('scope:',str(exc)[:550],flush=True)
+            print('scope:',str(exc)[-900:],flush=True)
             display(self.stage+'超时，已停止')
         except Exception as exc:
             print('scope:',str(exc)[:300],flush=True)

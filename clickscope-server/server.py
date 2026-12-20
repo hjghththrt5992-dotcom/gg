@@ -12,7 +12,7 @@ class Engine:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
         self.db.execute("CREATE TABLE IF NOT EXISTS stats(id INTEGER PRIMARY KEY, total INTEGER, rate INTEGER)")
-        self.total, self.rate = self.db.execute("SELECT total,rate FROM stats WHERE id=1").fetchone() or (0,10)
+        self.total, self.rate = self.db.execute("SELECT total,rate FROM stats WHERE id=1").fetchone() or (0,1)
         self.clicks = deque(maxlen=4000)
         self.job = None
         self.message = "已暂停"
@@ -68,15 +68,14 @@ class Engine:
                 self.message='目标网址已改变，已停止'
                 return
             start=time.monotonic()
-            if not await button.count() or not await button.is_visible() or not await button.is_enabled():
-                self.message='按钮不可用，已停止'
-                return
-            if blocked.is_set():
-                continue
-            self.stage='点击按钮'
-            await button.click(timeout=6000)
+            self.stage='等待按钮可点击'
+            if self.message!='运行中':
+                self.message=self.stage
+            await button.click(timeout=30000)
             self.total+=1
             self.clicks.append(time.time())
+            if self.message!='运行中':
+                print('scope: first click completed',flush=True)
             self.message='运行中'
             if start-saved>=1:
                 self.save()
@@ -113,29 +112,18 @@ class Engine:
                     self.stage='等待目标按钮'
                     display(self.stage)
                     button=self.button(page)
-                    try:
-                        await button.wait_for(state='visible',timeout=25000)
-                        self.stage='检查按钮是否可操作'
-                        def summary():
-                            return button.evaluate("""el => {
-                              const r=el.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
-                              const hit=document.elementFromPoint(x,y);
-                              return {x,y,disabled:el.disabled,enabled:el.getAttribute('aria-disabled'),
-                                      center:el.contains(hit),top:hit?.tagName}
-                            }""",timeout=2000)
-                        print("scope: button",await summary(),flush=True)
-                        await button.click(trial=True,timeout=10000)
-                    except BrowserTimeout:
-                        if not page.is_closed():
-                            title=(await page.title())[:80]
-                            labels=await page.locator('button').all_inner_texts()
-                            print('scope: title',repr(title),'buttons',repr(labels)[:150],flush=True)
-                        raise
+                    await button.wait_for(state='visible',timeout=30000)
                     if blocked.is_set():
                         display('网页请求失败，已停止')
                         return
-                    display('按钮检查通过')
-                    if not probe:
+                    if probe:
+                        self.stage='启动自检'
+                        for i in range(3):
+                            await button.click(trial=True,timeout=30000)
+                            display(f'只读按钮检查 {i+1}/3 通过')
+                            if i<2:
+                                await asyncio.sleep(1)
+                    else:
                         await self.drive(page,blocked)
                 finally:
                     await browser.close()
